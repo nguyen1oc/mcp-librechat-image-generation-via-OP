@@ -1,0 +1,15 @@
+# Example configuration to be added to your librechat.yaml file.
+# Put this at the end of the file.
+
+mcpSettings:
+  allowedDomains:
+    - 'mcp-image-gen'
+  allowedAddresses:
+    - 'mcp-image-gen:3013'
+
+mcpServers:
+  openrouter-imager:
+    type: sse
+    url: http://mcp-image-gen:3013/sse
+    headers:
+      x-user-id: '{{LIBRECHAT_USER_ID}}'

@@ -1,0 +1,26 @@
+# Example configuration to be added to your docker-compose.override.yml
+# at the root of the LibreChat repository.
+
+services:
+  api:
+    environment:
+      - MCP_SECRET=${MCP_SECRET}
+    volumes:
+      - type: bind
+        source: ./librechat.yaml
+        target: /app/librechat.yaml
+
+  mcp-image-gen:
+    build: ./mcp-image-gen-custom
+    restart: always
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 3013
+      OPENROUTER_KEY: ${OPENROUTER_KEY}
+      OPENROUTER_API_KEY: ${OPENROUTER_KEY}
+      MCP_SECRET: ${MCP_SECRET}
+      LIBRECHAT_API_URL: http://api:3080
+      IMAGE_GEN_DAILY_LIMIT: ${IMAGE_GEN_DAILY_LIMIT:-5}
+      IMAGE_GEN_COOLDOWN_SEC: ${IMAGE_GEN_COOLDOWN_SEC:-30}
+    expose:
+      - "3013"
