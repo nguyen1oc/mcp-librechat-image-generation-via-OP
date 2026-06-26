@@ -3,8 +3,6 @@
 
 services:
   api:
-    environment:
-      - MCP_SECRET=${MCP_SECRET}
     volumes:
       - type: bind
         source: ./librechat.yaml
@@ -18,7 +16,6 @@ services:
       PORT: 3013
       OPENROUTER_KEY: ${OPENROUTER_KEY}
       OPENROUTER_API_KEY: ${OPENROUTER_KEY}
-      MCP_SECRET: ${MCP_SECRET}
       LIBRECHAT_API_URL: http://api:3080
       IMAGE_GEN_DAILY_LIMIT: ${IMAGE_GEN_DAILY_LIMIT:-5}
       IMAGE_GEN_COOLDOWN_SEC: ${IMAGE_GEN_COOLDOWN_SEC:-30}

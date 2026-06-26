@@ -75,7 +75,6 @@ sequenceDiagram
 Add the following to the `.env` file at the root of your LibreChat repository:
 ```env
 OPENROUTER_KEY=your_openrouter_api_key_here
-MCP_SECRET=your_random_secure_secret_string_here
 
 # (Optional) Image generation limits per user
 IMAGE_GEN_DAILY_LIMIT=5
