@@ -31,7 +31,9 @@ function createMcpServer() {
       reference_image_urls: z.array(z.string()).optional().describe(
         "A list of local database file_ids OR index numbers of reference images to combine or use. Google/OpenAI file-xxxx IDs are NOT supported. You MUST call get_user_images first to list the available images and get their correct local file_ids or index numbers."
       ),
-      model: z.string().optional().describe("OpenRouter model. Defaults to google/gemini-2.5-flash-image.")
+      aspect_ratio: z.string().optional().describe(
+        "The output image aspect ratio. Use '1:1' for square, '16:9' for wide landscape, '9:16' for tall portrait/vertical, '4:5' for standard portrait. This controls only the image dimensions, NOT the image content or style."
+      )
     },
     (args) => handleGenerateImage(args, mcpContext)
   );

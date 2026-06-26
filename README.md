@@ -1,88 +1,197 @@
-# OpenRouter Custom Image Generation MCP Server
+# 🖼️ MCP Image Generation Server for LibreChat
 
-This MCP Server provides tools to generate images using OpenRouter models (defaulting to `google/gemini-2.5-flash-image` for high performance) and integrates with LibreChat's database to retrieve images uploaded by users.
+A custom [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that provides **AI image generation** capabilities to [LibreChat](https://github.com/danny-avila/LibreChat) via [OpenRouter](https://openrouter.ai/).
+
+> **Model**: Locked to `google/gemini-2.5-flash-image` for all requests. To change the model, modify the source code in `tools.js`.
 
 ---
 
 ## 📂 Project Structure
 
-This MCP Server is split into specialized modules for maximum maintainability:
-
-*   **`index.js`**: Main entrypoint. Sets up the Express app, SSE transports, instantiates the MCP server, and registers the tools.
-*   **`tools.js`**: Implementations for MCP tool handlers (`get_user_images`, `generate_image`). Includes the intelligent index-to-file_id resolution.
-*   **`files.js`**: File utilities. Connects to MongoDB to fetch image records and reads local file streams from disk.
-*   **`db.js`**: MongoDB connection pool manager.
-*   **`openrouter.js`**: Communicates with OpenRouter API endpoints (chat completions with image modalities and dedicated image endpoints).
+```
+mcp-image-gen-custom/
+├── index.js          # Express app, SSE transport, MCP server + tool registration
+├── tools.js          # Tool handlers: get_user_images, generate_image, rate limiting
+├── openrouter.js     # OpenRouter API communication (chat completions with image modality)
+├── files.js          # MongoDB file record lookup + local file stream reader
+├── db.js             # MongoDB connection pool manager
+├── Dockerfile        # Container build definition
+├── package.json
+└── example/
+    ├── docker-compose.override.example.yml   # Docker service config example
+    ├── librechat.example.yaml                # librechat.yaml MCP config example
+    └── system_instructions.example.md        # Agent system prompt template
+```
 
 ---
 
 ## 🛠️ Tools Provided
 
 ### 1. `get_user_images`
-*   **Description**: Retrieves a list of images that the user uploaded to LibreChat.
-*   **Arguments**: `limit` (optional - default 10).
-*   **Return Format**: A text list containing file IDs, filenames, and short index identifiers:
-    ```text
-    Found 2 uploaded image(s):
-    1. [INDEX_1] file_id: "cab88c4e-aecb-4812-9fff-6c85aede6362" — mycar.png
-    2. [INDEX_2] file_id: "f6752381-3a6d-4b69-a92b-5555a9521069" — cat.png
+Retrieves images uploaded by the current user in LibreChat, returning index aliases and `file_id`s for use as reference images.
 
-    Use EITHER the file_id OR the index number (e.g., '1', '2' or 'INDEX_1', 'INDEX_2') as the reference_image_url when calling generate_image.
-    ```
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `limit` | number | No | Max images to return. Default: `10` |
 
-### 2. `generate_image`
-*   **Description**: Generates an image from a detailed text description. Can perform Image-to-Image when reference images are provided.
-*   **Arguments**:
-    *   `prompt` (required): Text description of the image to generate (translated to English if in another language).
-    *   `reference_image_url` or `reference_image_urls` (optional): The `file_id` OR index number (like `"1"` or `"INDEX_1"`) of the reference image(s) from `get_user_images`.
-    *   `model` (optional): OpenRouter model to use (default: `google/gemini-2.5-flash-image`).
+**Example response:**
+```
+Found 2 uploaded image(s):
+1. [INDEX_1] file_id: "cab88c4e-aecb-4812-9fff-6c85aede6362" — mycar.png
+2. [INDEX_2] file_id: "f6752381-3a6d-4b69-a92b-5555a9521069" — cat.png
+
+Use EITHER the file_id OR the index number (e.g., '1', '2' or 'INDEX_1', 'INDEX_2') as the reference_image_url when calling generate_image.
+```
 
 ---
 
-## ⚙️ Index-to-File_ID Resolution Architecture (How it Works)
+### 2. `generate_image`
+Generates an image from a text prompt. Supports **Text-to-Image** and **Image-to-Image** (editing) via reference images.
 
-Since the LLM Agent only receives the raw base64 image bytes in the chat history, it does not natively know the database `file_id` of the uploaded image. To prevent the model from using the Google/OpenAI temporary `file-xxxx` IDs (which are not in your local database), we use an intelligent, stateless index resolution mechanism:
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `prompt` | string | ✅ | Text description of the image to generate |
+| `reference_image_url` | string | No | Index alias (`"1"`, `"INDEX_1"`) or local `file_id` of a single reference image |
+| `reference_image_urls` | string[] | No | List of index aliases or `file_id`s for multiple reference images |
+| `aspect_ratio` | string | No | Output image dimensions. See options below |
+
+**Aspect ratio options:**
+
+| Value | Shape | Common use |
+|---|---|---|
+| `1:1` | Square | Profile pictures, feed posts |
+| `16:9` | Wide landscape | Banners, cover photos |
+| `9:16` | Tall portrait | Stories, Reels, TikTok |
+| `4:5` | Portrait | Feed posts (portrait) |
+
+> **Note:** `aspect_ratio` only controls image dimensions — it does **not** affect image style or content.
+
+> **Note:** Do **NOT** pass Google/OpenAI temporary `file-xxxx` IDs into `reference_image_url`. These are not stored in the local database. Always use `get_user_images` first to get valid index aliases or local `file_id`s.
+
+---
+
+## 🔒 Per-User Rate Limiting
+
+The server enforces configurable usage limits per user to prevent spam. Limits are tracked in MongoDB (`mcp_image_gen_usage` collection).
+
+| Env Variable | Default | Description |
+|---|---|---|
+| `IMAGE_GEN_DAILY_LIMIT` | `3` | Max images per user per day (reset at midnight local time) |
+| `IMAGE_GEN_COOLDOWN_SEC` | `30` | Min seconds between generations per user |
+
+**To reset limits manually (all users):**
+```bash
+docker exec chat-mongodb mongosh LibreChat --eval "db.mcp_image_gen_usage.deleteMany({})"
+```
+
+**To reset limits for a specific user:**
+```bash
+docker exec chat-mongodb mongosh LibreChat --eval "db.mcp_image_gen_usage.deleteMany({ userId: ObjectId('<userId>') })"
+```
+
+**To view current usage:**
+```bash
+docker exec chat-mongodb mongosh LibreChat --eval "db.mcp_image_gen_usage.aggregate([{ \$group: { _id: '\$userId', count: { \$sum: 1 } } }]).forEach(r => print(r._id, '->', r.count))"
+```
+
+---
+
+## ⚙️ How Index Resolution Works
+
+The LLM agent only sees image bytes in chat history — it does not know the database `file_id`. This server resolves short index aliases (e.g., `"1"` or `"INDEX_1"`) to the correct local `file_id` automatically.
 
 ```mermaid
 sequenceDiagram
-    actor User as User
-    participant Agent as LLM Agent (Text Model)
+    actor User
+    participant Agent as LLM Agent
     participant MCP as MCP Server
-    participant DB as MongoDB (LibreChat)
+    participant DB as MongoDB
 
-    User->>Agent: "Edit this image of a car" (uploads car.png)
-    Note over Agent: Agent sees car.png in context.
-    Note over Agent: Agent reads tool schema warning against file-xxxx IDs.
-    Agent->>MCP: Call get_user_images()
-    MCP->>DB: Query latest images for User
-    DB-->>MCP: Returns [car.png (file-abc)]
-    MCP-->>Agent: "1. [INDEX_1] file_id: 'file-abc' — car.png"
-    Note over Agent: Agent maps car.png to "INDEX_1"
-    Agent->>MCP: Call generate_image(prompt="make it red", reference_image_url="1")
-    Note over MCP: MCP intercepts index "1"
-    MCP->>DB: Query latest images for User (matches same sorting)
-    DB-->>MCP: Returns [car.png (file-abc)]
-    Note over MCP: MCP maps index "1" to file_id "file-abc"
-    MCP->>MCP: Fetches file-abc from disk and generates image via OpenRouter
-    MCP-->>User: Returns edited image!
+    User->>Agent: "Edit this image" (uploads car.png)
+    Agent->>MCP: get_user_images()
+    MCP->>DB: Query user's latest images
+    DB-->>MCP: [car.png → file_id: "abc-123"]
+    MCP-->>Agent: "1. [INDEX_1] file_id: 'abc-123' — car.png"
+    Agent->>MCP: generate_image(prompt="make it red", reference_image_url="INDEX_1")
+    Note over MCP: Resolves "INDEX_1" → "abc-123"
+    MCP->>DB: Fetch file "abc-123" from disk
+    MCP-->>User: Returns edited image ✅
 ```
 
 ---
 
 ## 🚀 Installation & Deployment
 
-### Step 1: Configure Environment Variables (`.env`)
-Add the following to the `.env` file at the root of your LibreChat repository:
+### Prerequisites
+- LibreChat running via Docker Compose
+- An [OpenRouter](https://openrouter.ai/) API key
+
+---
+
+### Step 1: Place this folder
+
+Clone or copy this `mcp-image-gen-custom/` directory into the root of your LibreChat repository:
+
+```
+LibreChat/
+├── mcp-image-gen-custom/   ← here
+├── api/
+├── docker-compose.yml
+└── ...
+```
+
+---
+
+### Step 2: Configure Environment Variables
+
+Add the following to your `.env` file at the LibreChat root:
+
 ```env
+# Required
 OPENROUTER_KEY=your_openrouter_api_key_here
 
-# (Optional) Image generation limits per user
-IMAGE_GEN_DAILY_LIMIT=5
+# Optional — image generation rate limits
+IMAGE_GEN_DAILY_LIMIT=3
 IMAGE_GEN_COOLDOWN_SEC=30
 ```
 
-### Step 2: Register the MCP Server in `librechat.yaml`
-Add this to the end of `librechat.yaml`:
+---
+
+### Step 3: Add the MCP service to Docker Compose
+
+Add the following to your `docker-compose.override.yml` (create it if it doesn't exist):
+
+```yaml
+services:
+  api:
+    volumes:
+      - type: bind
+        source: ./librechat.yaml
+        target: /app/librechat.yaml
+
+  mcp-image-gen:
+    build: ./mcp-image-gen-custom
+    restart: always
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 3013
+      OPENROUTER_KEY: ${OPENROUTER_KEY}
+      OPENROUTER_API_KEY: ${OPENROUTER_KEY}
+      LIBRECHAT_API_URL: http://api:3080
+      IMAGE_GEN_DAILY_LIMIT: ${IMAGE_GEN_DAILY_LIMIT:-3}
+      IMAGE_GEN_COOLDOWN_SEC: ${IMAGE_GEN_COOLDOWN_SEC:-30}
+    expose:
+      - "3013"
+```
+
+> See `example/docker-compose.override.example.yml` for a complete example.
+
+---
+
+### Step 4: Register the MCP server in `librechat.yaml`
+
+Append the following to your `librechat.yaml`:
+
 ```yaml
 mcpSettings:
   allowedDomains:
@@ -98,12 +207,54 @@ mcpServers:
       x-user-id: '{{LIBRECHAT_USER_ID}}'
 ```
 
-### Step 3: Start the Services
-Run the following command to build the MCP server container and run it:
+> See `example/librechat.example.yaml` for a complete example.
+
+---
+
+### Step 5: Build and start
+
 ```bash
+# Build and start all services
 docker compose up -d --build
-```
-And restart the LibreChat API service:
-```bash
+
+# Restart the LibreChat API to reload librechat.yaml
 docker compose restart api
+```
+
+---
+
+### Step 6: Configure the Agent in LibreChat UI
+
+1. Go to **LibreChat → Agents** and create a new agent (or edit an existing one).
+2. Enable the **`openrouter-imager`** MCP tool.
+3. Paste the system prompt from `example/system_instructions.example.md` into the **Instructions** field.
+
+---
+
+## 🔧 Changing the Model
+
+The model is hardcoded to `google/gemini-2.5-flash-image` in [`tools.js`](./tools.js):
+
+```js
+const selectedModel = "google/gemini-2.5-flash-image";
+```
+
+To use a different model, edit this line directly and rebuild the container:
+```bash
+docker compose up -d --build mcp-image-gen
+```
+
+---
+
+## 📋 Useful Commands
+
+```bash
+# View live MCP server logs
+docker logs librechat-mcp-image-gen-1 -f
+
+# Rebuild and restart MCP server only
+docker compose up -d --build mcp-image-gen
+
+# Reset all image generation usage limits
+docker exec chat-mongodb mongosh LibreChat --eval "db.mcp_image_gen_usage.deleteMany({})"
 ```

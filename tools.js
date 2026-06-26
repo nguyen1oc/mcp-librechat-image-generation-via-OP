@@ -102,7 +102,7 @@ async function checkImageGenerationLimit(userId) {
   }
 
   const db = await getDb();
-  const dailyLimit = parseInt(process.env.IMAGE_GEN_DAILY_LIMIT ?? "5", 10);
+  const dailyLimit = parseInt(process.env.IMAGE_GEN_DAILY_LIMIT ?? "3", 10);
   const cooldownSec = parseInt(process.env.IMAGE_GEN_COOLDOWN_SEC ?? "30", 10);
 
   const now = new Date();
@@ -165,7 +165,7 @@ async function logImageGenerationUsage(userId, prompt, model) {
   }
 }
 
-export async function handleGenerateImage({ prompt, reference_image_url, reference_image_urls, model }, context) {
+export async function handleGenerateImage({ prompt, reference_image_url, reference_image_urls, aspect_ratio }, context) {
   try {
     const apiKey = process.env.OPENROUTER_KEY || process.env.OPENROUTER_API_KEY;
     if (!apiKey) {
@@ -175,7 +175,7 @@ export async function handleGenerateImage({ prompt, reference_image_url, referen
       };
     }
 
-    let selectedModel = model || "google/gemini-2.5-flash-image";
+    const selectedModel = "google/gemini-2.5-flash-image";
 
     const store = context.getStore();
     const userId = store?.userId;
@@ -199,7 +199,7 @@ export async function handleGenerateImage({ prompt, reference_image_url, referen
     // Resolve index aliases (e.g. "1" or "INDEX_1") to actual file_ids
     const urlsToFetch = await resolveImageIds(rawUrlsToFetch, userId);
 
-    console.log(`Generating image. Model: ${selectedModel}, Has reference: ${urlsToFetch.length > 0}`);
+    console.log(`Generating image. Model: ${selectedModel}, Aspect Ratio: ${aspect_ratio || "default"}, Has reference: ${urlsToFetch.length > 0}`);
 
     const { base64Image, mimeType } = await generateImageOnOpenRouter({
       prompt,
@@ -207,7 +207,8 @@ export async function handleGenerateImage({ prompt, reference_image_url, referen
       urlsToFetch,
       fetchImageById,
       extractFileId,
-      apiKey
+      apiKey,
+      aspect_ratio
     });
 
     console.log("Image generated successfully.");
