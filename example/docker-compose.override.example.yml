@@ -16,8 +16,13 @@ services:
       PORT: 3013
       OPENROUTER_KEY: ${OPENROUTER_KEY}
       OPENROUTER_API_KEY: ${OPENROUTER_KEY}
-      LIBRECHAT_API_URL: http://api:3080
+      MONGO_URI: mongodb://mongodb:27017/LibreChat
       IMAGE_GEN_DAILY_LIMIT: ${IMAGE_GEN_DAILY_LIMIT:-3}
       IMAGE_GEN_COOLDOWN_SEC: ${IMAGE_GEN_COOLDOWN_SEC:-30}
+    volumes:
+      - ./uploads:/app/uploads   # shared with LibreChat api container
+      - ./images:/app/images     # shared with LibreChat api container
     expose:
       - "3013"
+    networks:
+      - default
